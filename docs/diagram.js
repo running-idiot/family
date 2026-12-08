@@ -101,10 +101,10 @@ function installNavigation(viewport, layer, updateScale) {
     scale = next;
     draw();
   }
-  function focus(id) {
+  function focus(id, requestedScale = Math.max(.8, scale)) {
     const point = bounds?.positions.get(id);
     if (!point) return;
-    scale = Math.max(.8, scale);
+    scale = requestedScale;
     x = viewport.clientWidth / 2 - point.x * scale;
     y = viewport.clientHeight / 2 - (point.y + bounds.cardHeight / 2) * scale;
     draw();

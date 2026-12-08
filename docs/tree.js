@@ -79,10 +79,21 @@ function renderChart() {
   for (const [familyParents, familyChildren, adopted] of families) {
     const starts = familyParents.map(id => positions.get(id));
     const jointX = starts.reduce((total, point) => total + point.x, 0) / starts.length;
-    const jointY = Math.max(...starts.map(point => point.y)) + cardHeight + 20;
+    const jointY = Math.max(...starts.map(point => point.y)) + cardHeight + 22;
     for (const start of starts) {
-      line([[start.x, start.y + cardHeight], [start.x, jointY], [jointX, jointY]],
+      line([[start.x, start.y + cardHeight], [start.x, jointY]],
         starts.length === 2 ? "partner" : adopted ? "adopted" : "");
+    }
+    if (starts.length === 2) {
+      line([[starts[0].x, jointY], [starts[1].x, jointY]], "partner");
+      if (familyChildren.length) {
+        const junction = document.createElementNS(svgNS, "circle");
+        junction.setAttribute("class", "family-junction");
+        junction.setAttribute("cx", jointX);
+        junction.setAttribute("cy", jointY);
+        junction.setAttribute("r", "3");
+        svg.append(junction);
+      }
     }
     for (const child of familyChildren) {
       const end = positions.get(child);
@@ -218,16 +229,16 @@ function showTree(next) {
 function readView() {
   const params = new URLSearchParams(location.hash.slice(1));
   const person = params.get("person");
-  const requestedCenter = params.get("view") || person;
   const id = people.has(person) ? person : people.has("svetlana") ? "svetlana" : people.keys().next().value;
-  return {id, center: people.has(requestedCenter) ? requestedCenter : null};
+  const requestedCenter = params.get("view") || id;
+  return {id, center: people.has(requestedCenter) ? requestedCenter : null, initial: !person && !params.has("view")};
 }
 
 function restoreView() {
   if (!model) return;
-  const {id, center} = readView();
+  const {id, center, initial} = readView();
   showPerson(id);
-  if (center) navigation.focus(center);
+  if (center) navigation.focus(center, initial ? 1 : undefined);
   else navigation.fit();
 }
 
