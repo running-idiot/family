@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Дерево семьи Новиковых-Покревских по воспоминаниям, записанным в Обнинске в ноябре 2007 года.">
+  <title>Родословная Новиковых-Покревских</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="family.js"></script>
+  <script defer src="tree.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="brand" href="./">Семейная летопись</a>
+      <nav aria-label="Разделы сайта">
+        <a href="#tree">Дерево</a>
+        <a href="#directory">Имена</a>
+        <a href="#sources">Источники</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="hero shell" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">Обнинск · Ноябрь 2007</p>
+        <h1 id="title">Родословная<br>Новиковых-Покревских</h1>
+        <p class="intro">Четыре ветви семьи по воспоминаниям Светланы Дмитриевны Покревской, дополненным найденными записями и мемуарами.</p>
+      </div>
+      <div class="ornament" aria-hidden="true">❦</div>
+    </section>
+
+    <section class="shell tree-section" id="tree" aria-labelledby="tree-title">
+      <div class="section-title">
+        <h2 id="tree-title">Семейное дерево</h2>
+        <div class="focus-actions">
+          <button type="button" data-focus="svetlana">К Светлане</button>
+          <button type="button" data-focus="pokr-sergei">К Сергею</button>
+        </div>
+      </div>
+      <nav class="branches" id="branches" aria-label="Семейные ветви"></nav>
+      <div class="workspace">
+        <section class="chart-panel" aria-label="Схема родства">
+          <div class="chart-heading">
+            <p class="eyebrow">Текущий фрагмент</p>
+            <p id="chart-name"></p>
+          </div>
+          <div class="chart-scroll" id="chart-scroll">
+            <div class="chart" id="chart"></div>
+          </div>
+          <p class="chart-note">Линии соединяют родителей и детей. Пунктиром показано усыновление. Нажмите на имя, чтобы перейти к другой семье.</p>
+        </section>
+        <aside class="profile" id="profile" aria-label="Карточка человека" aria-live="polite"></aside>
+      </div>
+      <noscript>Для интерактивного семейного дерева нужен JavaScript.</noscript>
+    </section>
+
+    <section class="shell directory" id="directory" aria-labelledby="directory-title">
+      <div class="section-title"><h2 id="directory-title">Указатель имён</h2></div>
+      <label class="search">Поиск по имени, фамилии или году
+        <input id="query" type="search" placeholder="Например, Можейко или 1937">
+      </label>
+      <p class="directory-count" id="directory-count" aria-live="polite"></p>
+      <ul class="directory-list" id="directory-list"></ul>
+    </section>
+    <section class="shell sources" id="sources" aria-labelledby="sources-title">
+      <div class="section-title"><h2 id="sources-title">Источники и расхождения</h2></div>
+      <p class="source-intro">Основа дерева — родословная, записанная со слов Светланы Дмитриевны в ноябре 2007 года в Обнинске. Ниже собраны внешние источники. В карточках указано, какие сведения они подтверждают и где версии расходятся.</p>
+      <ul id="source-list"></ul>
+    </section>
+  </main>
+  <footer><div class="shell">Семейная летопись · Новиковы, Можейко, Дергачёвы и Покревские</div></footer>
+</body>
+</html>
