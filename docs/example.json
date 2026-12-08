@@ -1,0 +1,22 @@
+{
+  "people": [
+    {
+      "id": "example-parent",
+      "branch": "n",
+      "name": "Имя Примерного Родителя",
+      "years": "",
+      "note": "Пример записи. Замените данные своими."
+    },
+    {
+      "id": "example-child",
+      "branch": "n",
+      "name": "Имя Примерного Ребёнка"
+    }
+  ],
+  "families": [
+    {
+      "parents": ["example-parent"],
+      "children": ["example-child"]
+    }
+  ]
+}

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Дерево семьи Новиковых-Покревских по воспоминаниям, записанным в Обнинске в ноябре 2007 года.">
   <title>Родословная Новиковых-Покревских</title>
-  <link rel="stylesheet" href="style.css?v=2">
-  <script defer src="family.js"></script>
-  <script defer src="tree.js?v=2"></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script defer src="diagram.js?v=3"></script>
+  <script defer src="data.js?v=3"></script>
+  <script defer src="tree.js?v=3"></script>
 </head>
 <body>
   <header class="masthead">
@@ -17,6 +18,7 @@
         <a href="#tree">Дерево</a>
         <a href="#directory">Имена</a>
         <a href="#sources">Источники</a>
+        <a href="#tree-data">Добавить</a>
       </nav>
     </div>
   </header>
@@ -43,13 +45,23 @@
       <div class="workspace">
         <section class="chart-panel" aria-label="Схема родства">
           <div class="chart-heading">
-            <p class="eyebrow">В центре схемы</p>
-            <p id="chart-name"></p>
+            <div class="chart-tools" aria-label="Масштаб дерева">
+              <button type="button" id="zoom-out" aria-label="Уменьшить масштаб">−</button>
+              <output id="zoom-level">100%</output>
+              <button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button>
+              <button type="button" id="zoom-fit">Вместить всё</button>
+            </div>
           </div>
-          <div class="chart-scroll" id="chart-scroll">
+          <div class="chart-scroll" id="chart-scroll" tabindex="0" role="region" aria-label="Интерактивное дерево" aria-describedby="chart-note">
             <div class="chart" id="chart"></div>
           </div>
-          <p class="chart-note">Нажмите на имя, чтобы открыть карточку. Чтобы увидеть семью этого человека на схеме, нажмите «Показать семью на схеме» в карточке. Линии соединяют родителей и детей. Пунктиром показано усыновление.</p>
+          <p class="chart-note" id="chart-note">Перетаскивайте схему мышью или клавишами со стрелками. Масштаб меняется кнопками, жестом двумя пальцами или колёсиком с Ctrl (⌘ на Mac). Нажмите на имя для просмотра карточки.</p>
+          <ul class="legend" aria-label="Обозначения связей">
+            <li><i></i> Родители и дети</li>
+            <li><i class="partner"></i> Супруги и вторые родители</li>
+            <li><i class="adopted"></i> Усыновление</li>
+            <li><i class="related"></i> Другие связи</li>
+          </ul>
         </section>
         <aside class="profile" id="profile" aria-label="Карточка человека" aria-live="polite"></aside>
       </div>
@@ -68,6 +80,19 @@
       <div class="section-title"><h2 id="sources-title">Источники и расхождения</h2></div>
       <p class="source-intro">Основа дерева — родословная, записанная со слов Светланы Дмитриевны в ноябре 2007 года в Обнинске. Ниже собраны внешние источники. В карточках указано, какие сведения они подтверждают и где версии расходятся.</p>
       <ul id="source-list"></ul>
+    </section>
+    <section class="shell tree-data" id="tree-data" aria-labelledby="data-title">
+      <div class="section-title"><h2 id="data-title">Добавить в дерево</h2></div>
+      <p>Скачайте пример JSON, откройте его в текстовом редакторе и добавьте людей и связи по их идентификаторам. Полный файл подходит для изменения уже существующих записей.</p>
+      <div class="data-actions">
+        <a href="example.json" download>Скачать пример</a>
+        <button type="button" id="export-data" disabled>Скачать текущее дерево</button>
+      </div>
+      <label class="file-label">Загрузить JSON или TXT
+        <input id="import-data" type="file" accept=".json,.txt,application/json,text/plain">
+      </label>
+      <p id="data-status" role="status">Изменения из файла видны в этой вкладке. Для публикации замените <code>docs/family.json</code> в репозитории сохранённой версией дерева.</p>
+      <button type="button" id="reset-data" hidden>Вернуть опубликованную версию</button>
     </section>
   </main>
   <footer><div class="shell">Семейная летопись · Новиковы, Можейко, Дергачёвы и Покревские</div></footer>

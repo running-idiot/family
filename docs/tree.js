@@ -1,21 +1,32 @@
-const people = new Map(records.map(([id, branch, name, years, note]) => [id, {id, branch, name, years, note}]));
-const alternateNames = new Map([
-  ["bul-igor", "Кир Булычёв"],
-  ["er-petr", "Анатолий Ильич Сикорский"],
-  ["svetlana", "Светлана Дмитриевна Покревская"]
-]);
-const sortedPeople = [...people.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+let data, publishedData, model;
+let people = new Map(), sortedPeople = [], branches, families, connections, sources;
 const chart = document.querySelector("#chart");
 const profile = document.querySelector("#profile");
 const branchNav = document.querySelector("#branches");
-const treeSection = document.querySelector("#tree");
+const viewport = document.querySelector("#chart-scroll");
 const query = document.querySelector("#query");
 const svgNS = "http://www.w3.org/2000/svg";
 const familyOf = (id) => families.filter(([, children]) => children.includes(id));
 const familiesWith = (id) => families.filter(([parents]) => parents.includes(id));
 const unique = (ids) => [...new Set(ids)];
 const normalize = (value) => value.toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
-let chartCenter = null;
+const scaleOutput = document.querySelector("#zoom-level");
+const navigation = installNavigation(viewport, chart, scale => {
+  const label = Math.round(scale * 100) + "%";
+  if (scaleOutput.textContent !== label) scaleOutput.textContent = label;
+});
+document.querySelector("#zoom-in").addEventListener("click", () => navigation.zoom(1.25));
+document.querySelector("#zoom-out").addEventListener("click", () => navigation.zoom(.8));
+document.querySelector("#zoom-fit").addEventListener("click", navigation.fit);
+chart.addEventListener("focusin", event => {
+  const button = event.target.closest(".node:focus-visible");
+  if (!button) return;
+  const box = button.getBoundingClientRect();
+  const frame = viewport.getBoundingClientRect();
+  if (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom || box.width < 100) {
+    navigation.focus(button.dataset.focus);
+  }
+});
 
 function element(tag, value = "", className = "") {
   const node = document.createElement(tag);
@@ -48,17 +59,8 @@ function sourceLink(source) {
   return link;
 }
 
-function renderChart(id, parents, partners, children) {
-  const person = people.get(id);
-  const grandparents = unique(parents.flatMap((parentId) => familyOf(parentId).flatMap(([ids]) => ids)));
-  const rows = [grandparents, parents, [id, ...partners], children].filter((row) => row.length);
-  const gap = 166;
-  const cardWidth = 150;
-  const cardHeight = 66;
-  const rowHeight = 108;
-  const width = Math.max(...rows.map((row) => row.length * gap)) + 24;
-  const height = rows.length * rowHeight - 8;
-  const positions = new Map();
+function renderChart() {
+  const {positions, width, height, cardWidth, cardHeight} = model.layout;
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("width", width);
   svg.setAttribute("height", height);
@@ -66,42 +68,44 @@ function renderChart(id, parents, partners, children) {
   chart.replaceChildren(svg);
   chart.style.width = width + "px";
   chart.style.height = height + "px";
-  document.querySelector("#chart-name").textContent = person.name;
 
-  rows.forEach((row, depth) => {
-    row.forEach((memberId, column) => {
-      const {name, years} = people.get(memberId);
-      const x = width / 2 + (column - (row.length - 1) / 2) * gap;
-      const y = 20 + depth * rowHeight;
-      positions.set(memberId, {x, y});
-      const button = personButton(memberId, "node");
-      button.replaceChildren(element("strong", name));
-      if (years) button.append(element("small", years));
-      button.style.left = x - cardWidth / 2 + "px";
-      button.style.top = y + "px";
-      if (memberId === id) button.setAttribute("aria-current", "true");
-      chart.append(button);
-    });
-  });
+  function line(points, kind = "") {
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", points.map(([x, y], i) => (i ? "L" : "M") + x + " " + y).join(" "));
+    if (kind) path.classList.add(kind);
+    svg.append(path);
+  }
 
   for (const [familyParents, familyChildren, adopted] of families) {
+    const starts = familyParents.map(id => positions.get(id));
+    const jointX = starts.reduce((total, point) => total + point.x, 0) / starts.length;
+    const jointY = Math.max(...starts.map(point => point.y)) + cardHeight + 20;
+    for (const start of starts) {
+      line([[start.x, start.y + cardHeight], [start.x, jointY], [jointX, jointY]],
+        starts.length === 2 ? "partner" : adopted ? "adopted" : "");
+    }
     for (const child of familyChildren) {
       const end = positions.get(child);
-      if (!end) continue;
-      for (const parent of familyParents) {
-        const start = positions.get(parent);
-        if (!start || start.y >= end.y) continue;
-        const path = document.createElementNS(svgNS, "path");
-        const bottom = start.y + cardHeight;
-        const middle = (bottom + end.y) / 2;
-        path.setAttribute("d", ["M", start.x, bottom, "V", middle, "H", end.x, "V", end.y].join(" "));
-        if (adopted) path.classList.add("adopted");
-        svg.append(path);
-      }
+      const railY = end.y - 20;
+      line([[jointX, jointY], [jointX, railY], [end.x, railY], [end.x, end.y]], adopted ? "adopted" : "");
     }
   }
-  const scroller = document.querySelector("#chart-scroll");
-  scroller.scrollLeft = positions.get(id).x - scroller.clientWidth / 2;
+  for (const [from, to] of connections) {
+    const a = positions.get(from), b = positions.get(to);
+    const reach = 39 + Math.abs(a.x - b.x) * .014;
+    line([[a.x, a.y], [a.x, a.y - reach], [b.x, b.y - reach], [b.x, b.y]], "related");
+  }
+
+  for (const [id, point] of [...positions].sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x)) {
+    const {name, years} = people.get(id);
+    const button = personButton(id, "node");
+    button.replaceChildren(element("strong", name));
+    if (years) button.append(element("small", years));
+    button.style.left = point.x - cardWidth / 2 + "px";
+    button.style.top = point.y + "px";
+    chart.append(button);
+  }
+  navigation.use(model.layout);
 }
 
 function addPeople(label, ids) {
@@ -112,24 +116,11 @@ function addPeople(label, ids) {
   profile.append(group);
 }
 
-function showPerson(id, center) {
+function showPerson(id) {
   const person = people.get(id);
-  if (chartCenter !== center) {
-    chartCenter = center;
-    const parents = unique(familyOf(center).flatMap(([ids]) => ids));
-    const household = familiesWith(center);
-    const partners = unique(household.flatMap(([ids]) => ids)).filter((member) => member !== center);
-    const children = unique(household.flatMap(([, ids]) => ids));
-    renderChart(center, parents, partners, children);
-    for (const button of branchNav.querySelectorAll("button")) {
-      if (button.dataset.focus === center) button.setAttribute("aria-current", "true");
-      else button.removeAttribute("aria-current");
-    }
-  }
+  if (!person) return;
   for (const node of chart.querySelectorAll(".node")) {
-    const selected = node.dataset.focus === id;
-    node.toggleAttribute("data-selected", selected && id !== center);
-    node.setAttribute("aria-pressed", String(selected));
+    node.setAttribute("aria-pressed", String(node.dataset.focus === id));
   }
 
   const parentFamilies = familyOf(id);
@@ -141,10 +132,10 @@ function showPerson(id, center) {
   heading.tabIndex = -1;
   profile.replaceChildren(element("p", branches[person.branch].name, "eyebrow"), heading);
   if (person.years) profile.append(element("p", person.years, "years"));
-  profile.append(element("p", person.note));
-  if (id !== center) {
+  if (person.note) profile.append(element("p", person.note));
+  {
     const button = personButton(id, "recenter");
-    button.textContent = "Показать семью на схеме";
+    button.textContent = "Найти на схеме";
     button.dataset.recenter = "";
     profile.append(button);
   }
@@ -172,20 +163,19 @@ function showPerson(id, center) {
       list.append(item);
     }
     profile.append(list);
-  } else {
-    profile.append(element("p", "Источник — семейная запись 2007 года.", "connection-note"));
   }
 }
 
 function renderDirectory() {
+  if (!model) return;
   const search = normalize(query.value);
   const matches = sortedPeople.filter(({id, name, years}) =>
-    normalize([name, alternateNames.get(id), years].join(" ")).includes(search));
+    normalize([name, people.get(id).alias, years].join(" ")).includes(search));
   const list = document.querySelector("#directory-list");
   list.replaceChildren();
   for (const person of matches) {
     const item = element("li");
-    const details = [alternateNames.get(person.id), branches[person.branch].name, person.years].filter(Boolean).join(" · ");
+    const details = [person.alias, branches[person.branch].name, person.years].filter(Boolean).join(" · ");
     item.append(personLink(person.id), element("span", details));
     list.append(item);
   }
@@ -194,59 +184,125 @@ function renderDirectory() {
     : "По этому запросу имена не найдены.";
 }
 
-for (const branch of Object.values(branches)) {
-  const button = personButton(branch.root, "branch");
-  button.dataset.recenter = "";
-  button.replaceChildren(element("strong", branch.name), element("span", branch.place));
-  branchNav.append(button);
-}
-
-const sourceList = document.querySelector("#source-list");
-for (const source of sources) {
-  const item = element("li");
-  item.append(element("div", source.kind, "source-kind"), sourceLink(source), element("p", source.note));
-  sourceList.append(item);
+function showTree(next) {
+  const validated = validateFamily(next);
+  data = next;
+  model = validated;
+  ({people, branches, sources} = model);
+  families = model.families.map(({parents, children, adopted}) => [parents, children, adopted]);
+  connections = model.connections.map(({from, to, label, note}) => [from, to, label, note]);
+  sortedPeople = [...people.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  branchNav.replaceChildren();
+  for (const branch of Object.values(branches)) {
+    const button = personButton(branch.root, "branch");
+    button.dataset.recenter = "";
+    button.replaceChildren(element("strong", branch.name), element("span", branch.place));
+    branchNav.append(button);
+  }
+  const sourceList = document.querySelector("#source-list");
+  sourceList.replaceChildren();
+  for (const source of sources) {
+    const item = element("li");
+    item.append(element("div", source.kind, "source-kind"), sourceLink(source), element("p", source.note));
+    sourceList.append(item);
+  }
+  for (const button of document.querySelectorAll(".focus-actions button")) {
+    button.hidden = !people.has(button.dataset.focus);
+  }
+  renderChart();
+  renderDirectory();
+  restoreView();
+  document.querySelector("#export-data").disabled = false;
 }
 
 function readView() {
   const params = new URLSearchParams(location.hash.slice(1));
   const person = params.get("person");
-  const view = params.get("view");
-  const id = people.has(person) ? person : "svetlana";
-  return {id, center: people.has(view) ? view : id};
+  const requestedCenter = params.get("view") || person;
+  const id = people.has(person) ? person : people.has("svetlana") ? "svetlana" : people.keys().next().value;
+  return {id, center: people.has(requestedCenter) ? requestedCenter : null};
 }
 
-document.addEventListener("click", (event) => {
+function restoreView() {
+  if (!model) return;
+  const {id, center} = readView();
+  showPerson(id);
+  if (center) navigation.focus(center);
+  else navigation.fit();
+}
+
+document.addEventListener("click", event => {
   const trigger = event.target.closest("[data-focus]");
-  if (!trigger || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (!trigger || !people.has(trigger.dataset.focus) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const id = trigger.dataset.focus;
-  const recenter = trigger.hasAttribute("data-recenter");
-  const center = recenter ? id : chartCenter;
-  const previous = readView();
-  if (previous.id !== id || previous.center !== center) {
-    const params = new URLSearchParams({person: id});
-    if (center !== id) params.set("view", center);
-    history.pushState(null, "", "#" + params);
-  }
-  const fromProfile = profile.contains(trigger);
   const fromDirectory = trigger.closest("#directory");
-  showPerson(id, center);
-  if (recenter && fromProfile) {
-    treeSection.scrollIntoView({block: "start"});
-    chart.querySelector('[aria-current="true"]').focus({preventScroll: true});
-  } else if (fromProfile || fromDirectory) {
+  const fromProfile = profile.contains(trigger);
+  const recenter = trigger.hasAttribute("data-recenter") || fromDirectory;
+  const params = new URLSearchParams({person: id});
+  params.set("view", recenter ? id : "all");
+  const hash = "#" + params;
+  if (location.hash !== hash) history.pushState(null, "", hash);
+  showPerson(id);
+  if (recenter) {
+    navigation.focus(id);
+    if (fromDirectory || fromProfile) {
+      viewport.scrollIntoView({block: "nearest"});
+      viewport.focus({preventScroll: true});
+    }
+  } else if (fromProfile) {
     profile.querySelector("h3").focus({preventScroll: true});
-    if (fromDirectory) profile.scrollIntoView({block: "nearest"});
   }
 });
 
-function restoreView() {
-  const {id, center} = readView();
-  showPerson(id, center);
-}
-
 window.addEventListener("popstate", restoreView);
-document.querySelector("#query").addEventListener("input", renderDirectory);
-restoreView();
-renderDirectory();
+query.addEventListener("input", renderDirectory);
+const importInput = document.querySelector("#import-data");
+const dataStatus = document.querySelector("#data-status");
+const reset = document.querySelector("#reset-data");
+const initialMessage = dataStatus.textContent;
+importInput.addEventListener("change", async () => {
+  const file = importInput.files[0];
+  if (!file) return;
+  try {
+    let patch;
+    try { patch = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); }
+    catch (error) {
+      if (error instanceof SyntaxError) throw new Error("Проверьте синтаксис JSON: имена полей в двойных кавычках, без запятой после последнего элемента.");
+      throw error;
+    }
+    showTree(mergeFamily(data, patch));
+    dataStatus.textContent = "Файл загружен. Записей в этом просмотре — " + people.size + ". Скачайте текущее дерево, чтобы сохранить изменения.";
+    reset.hidden = !publishedData;
+  } catch (error) {
+    dataStatus.textContent = error.message;
+  } finally {
+    importInput.value = "";
+  }
+});
+document.querySelector("#export-data").addEventListener("click", () => {
+  const file = new Blob([JSON.stringify(data, null, 2) + "\n"], {type: "application/json"});
+  const link = document.createElement("a");
+  link.download = "family.json";
+  link.href = URL.createObjectURL(file);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+reset.addEventListener("click", () => {
+  showTree(publishedData);
+  dataStatus.textContent = initialMessage;
+  reset.hidden = true;
+});
+
+async function loadPublishedTree() {
+  try {
+    const response = await fetch("family.json", {cache: "no-cache"});
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const next = await response.json();
+    if (!model) showTree(next);
+    publishedData = next;
+  } catch {
+    if (!model) profile.textContent = "Данные дерева не загрузились. Откройте опубликованный сайт или загрузите полный family.json в разделе «Добавить в дерево».";
+  }
+}
+loadPublishedTree();

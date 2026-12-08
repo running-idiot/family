@@ -1,0 +1,179 @@
+// Derive generations from parent-to-child links, then place related people close together.
+function layoutFamily(people, families) {
+  const ids = [...people.keys()];
+  const group = new Map(ids.map(id => [id, id]));
+  function root(id) {
+    while (group.get(id) !== id) id = group.get(id);
+    return id;
+  }
+  for (const {parents} of families) {
+    if (parents.length > 1) group.set(root(parents[1]), root(parents[0]));
+  }
+
+  function generations(key) {
+    const levels = new Map(ids.map(id => [key(id), 0]));
+    const outgoing = new Map([...levels.keys()].map(id => [id, new Set()]));
+    const inbound = new Map(levels);
+    for (const {parents, children} of families) {
+      for (const parent of parents) for (const child of children) {
+        const from = key(parent), to = key(child);
+        if (from === to) return null;
+        if (outgoing.get(from).has(to)) continue;
+        outgoing.get(from).add(to);
+        inbound.set(to, inbound.get(to) + 1);
+      }
+    }
+    const ready = [...inbound.keys()].filter(id => inbound.get(id) === 0);
+    for (let i = 0; i < ready.length; i++) {
+      const from = ready[i];
+      for (const to of outgoing.get(from)) {
+        levels.set(to, Math.max(levels.get(to), levels.get(from) + 1));
+        inbound.set(to, inbound.get(to) - 1);
+        if (inbound.get(to) === 0) ready.push(to);
+      }
+    }
+    if (ready.length !== levels.size) return null;
+    return new Map(ids.map(id => [id, levels.get(key(id))]));
+  }
+
+  const ranks = generations(root) || generations(id => id);
+  if (!ranks) throw new Error("Связи родителей и детей замыкаются в круг.");
+  const rows = Array.from({length: Math.max(...ranks.values()) + 1}, () => []);
+  const relatives = new Map(ids.map(id => [id, new Set()]));
+  for (const {parents, children} of families) {
+    for (const parent of parents) for (const member of [...parents, ...children]) {
+      if (parent === member) continue;
+      relatives.get(parent).add(member);
+      relatives.get(member).add(parent);
+    }
+  }
+  for (const id of ids) rows[ranks.get(id)].push(id);
+  const positions = new Map();
+  const cardWidth = 180, cardHeight = 76, stepX = 204, stepY = 162;
+  const width = Math.max(...rows.map(row => row.length)) * stepX + 68;
+  const height = rows.length * stepY + 36;
+  function place(row, rank) {
+    row.forEach((id, i) => positions.set(id, {
+      x: width / 2 + (i - (row.length - 1) / 2) * stepX,
+      y: 64 + rank * stepY
+    }));
+  }
+  rows.forEach(place);
+  for (let pass = 0; pass < 6; pass++) {
+    const order = rows.map((_, i) => pass % 2 === 0 ? i : rows.length - i - 1);
+    for (const rank of order) {
+      const row = rows[rank];
+      const target = new Map(row.map(id => {
+        const xs = [...relatives.get(id)].map(relative => positions.get(relative).x);
+        const current = positions.get(id).x;
+        const average = xs.length ? xs.reduce((sum, x) => sum + x, current) / (xs.length + 1) : current;
+        return [id, average];
+      }));
+      row.sort((a, b) => target.get(a) - target.get(b));
+      place(row, rank);
+    }
+  }
+  return {positions, width, height, cardWidth, cardHeight};
+}
+
+function installNavigation(viewport, layer, updateScale) {
+  const minScale = .025, maxScale = 1.65;
+  const pointers = new Map();
+  let x = 0, y = 0, scale = 1, bounds, moved = false;
+  function draw() {
+    layer.style.transform = "translate(" + x + "px," + y + "px) scale(" + scale + ")";
+    updateScale(scale);
+  }
+  function fit() {
+    if (!bounds) return;
+    scale = Math.min(1, (viewport.clientWidth - 32) / bounds.width, (viewport.clientHeight - 32) / bounds.height);
+    scale = Math.max(.001, scale);
+    x = (viewport.clientWidth - bounds.width * scale) / 2;
+    y = (viewport.clientHeight - bounds.height * scale) / 2;
+    draw();
+  }
+  function zoom(factor, atX = viewport.clientWidth / 2, atY = viewport.clientHeight / 2) {
+    if (!bounds) return;
+    const floor = Math.min(minScale, scale);
+    const next = Math.max(floor, Math.min(maxScale, scale * factor));
+    x = atX - (atX - x) * next / scale;
+    y = atY - (atY - y) * next / scale;
+    scale = next;
+    draw();
+  }
+  function focus(id) {
+    const point = bounds?.positions.get(id);
+    if (!point) return;
+    scale = Math.max(.8, scale);
+    x = viewport.clientWidth / 2 - point.x * scale;
+    y = viewport.clientHeight / 2 - (point.y + bounds.cardHeight / 2) * scale;
+    draw();
+  }
+  function local(event) {
+    const rect = viewport.getBoundingClientRect();
+    return {x: event.clientX - rect.left, y: event.clientY - rect.top};
+  }
+  function midpoint(a, b) {
+    return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y)};
+  }
+  viewport.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || !bounds || pointers.size >= 2) return;
+    if (!pointers.size) moved = false;
+    pointers.set(event.pointerId, local(event));
+  });
+  viewport.addEventListener("pointermove", event => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const point = local(event);
+    const second = [...pointers].find(([id]) => id !== event.pointerId);
+    if (!second && !moved && Math.hypot(point.x - previous.x, point.y - previous.y) < 4) return;
+    moved = true;
+    viewport.setPointerCapture(event.pointerId);
+    viewport.classList.add("dragging");
+    pointers.set(event.pointerId, point);
+    if (second) {
+      const before = midpoint(previous, second[1]);
+      const after = midpoint(point, second[1]);
+      if (before.distance > 0) zoom(after.distance / before.distance, before.x, before.y);
+      x += after.x - before.x;
+      y += after.y - before.y;
+    } else {
+      x += point.x - previous.x;
+      y += point.y - previous.y;
+    }
+    draw();
+  });
+  function end(event) {
+    pointers.delete(event.pointerId);
+    if (!pointers.size) viewport.classList.remove("dragging");
+  }
+  viewport.addEventListener("pointerup", end);
+  viewport.addEventListener("pointercancel", end);
+  viewport.addEventListener("lostpointercapture", end);
+  viewport.addEventListener("pointerleave", event => {
+    if (!viewport.hasPointerCapture(event.pointerId)) end(event);
+  });
+  viewport.addEventListener("click", event => {
+    if (moved && event.detail > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      moved = false;
+    }
+  }, true);
+  viewport.addEventListener("wheel", event => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const at = local(event);
+    zoom(Math.exp(-Math.max(-180, Math.min(180, event.deltaY)) / 250), at.x, at.y);
+  }, {passive: false});
+  viewport.addEventListener("keydown", event => {
+    const directions = {ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0]};
+    const delta = directions[event.key];
+    if (!delta || event.target !== viewport) return;
+    event.preventDefault();
+    x += delta[0];
+    y += delta[1];
+    draw();
+  });
+  return {fit, zoom, focus, use: size => { bounds = size; fit(); }};
+}
