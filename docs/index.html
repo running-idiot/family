@@ -34,21 +34,22 @@
       <div class="section-title">
         <h2 id="tree-title">Семейное дерево</h2>
         <div class="focus-actions">
-          <button type="button" data-focus="svetlana">К Светлане</button>
-          <button type="button" data-focus="pokr-sergei">К Сергею</button>
+          <button type="button" data-focus="svetlana" data-recenter>Семья Светланы</button>
+          <button type="button" data-focus="pokr-sergei" data-recenter>Семья Сергея</button>
         </div>
       </div>
-      <nav class="branches" id="branches" aria-label="Семейные ветви"></nav>
+      <p class="branch-label" id="branch-label">Перейти к предку одной из ветвей</p>
+      <nav class="branches" id="branches" aria-labelledby="branch-label"></nav>
       <div class="workspace">
         <section class="chart-panel" aria-label="Схема родства">
           <div class="chart-heading">
-            <p class="eyebrow">Текущий фрагмент</p>
+            <p class="eyebrow">В центре схемы</p>
             <p id="chart-name"></p>
           </div>
           <div class="chart-scroll" id="chart-scroll">
             <div class="chart" id="chart"></div>
           </div>
-          <p class="chart-note">Линии соединяют родителей и детей. Пунктиром показано усыновление. Нажмите на имя, чтобы перейти к другой семье.</p>
+          <p class="chart-note">Нажмите на имя, чтобы открыть карточку. Чтобы увидеть семью этого человека на схеме, нажмите «Показать семью на схеме» в карточке. Линии соединяют родителей и детей. Пунктиром показано усыновление.</p>
         </section>
         <aside class="profile" id="profile" aria-label="Карточка человека" aria-live="polite"></aside>
       </div>

@@ -15,6 +15,7 @@ const familyOf = (id) => families.filter(([, children]) => children.includes(id)
 const familiesWith = (id) => families.filter(([parents]) => parents.includes(id));
 const unique = (ids) => [...new Set(ids)];
 const normalize = (value) => value.toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
+let chartCenter = null;
 
 function element(tag, value = "", className = "") {
   const node = document.createElement(tag);
@@ -111,26 +112,42 @@ function addPeople(label, ids) {
   profile.append(group);
 }
 
-function showPerson(id) {
+function showPerson(id, center) {
   const person = people.get(id);
-  if (!person) return;
+  if (chartCenter !== center) {
+    chartCenter = center;
+    const parents = unique(familyOf(center).flatMap(([ids]) => ids));
+    const household = familiesWith(center);
+    const partners = unique(household.flatMap(([ids]) => ids)).filter((member) => member !== center);
+    const children = unique(household.flatMap(([, ids]) => ids));
+    renderChart(center, parents, partners, children);
+    for (const button of branchNav.querySelectorAll("button")) {
+      if (button.dataset.focus === center) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    }
+  }
+  for (const node of chart.querySelectorAll(".node")) {
+    const selected = node.dataset.focus === id;
+    node.toggleAttribute("data-selected", selected && id !== center);
+    node.setAttribute("aria-pressed", String(selected));
+  }
+
   const parentFamilies = familyOf(id);
   const household = familiesWith(id);
-  const parents = unique(parentFamilies.flatMap(([ids]) => ids));
   const siblings = unique(parentFamilies.flatMap(([ids]) => ids.flatMap((parentId) =>
     familiesWith(parentId).flatMap(([, children]) => children)))).filter((member) => member !== id);
   const partners = unique(household.flatMap(([ids]) => ids.filter((member) => member !== id)));
-  const children = unique(household.flatMap(([, ids]) => ids));
-  renderChart(id, parents, partners, children);
-  branchNav.querySelectorAll("button").forEach((button) => {
-    button.toggleAttribute("data-current", button.dataset.branch === person.branch);
-    if (button.hasAttribute("data-current")) button.setAttribute("aria-current", "true");
-    else button.removeAttribute("aria-current");
-  });
-
-  profile.replaceChildren(element("p", branches[person.branch].name, "eyebrow"), element("h3", person.name));
+  const heading = element("h3", person.name);
+  heading.tabIndex = -1;
+  profile.replaceChildren(element("p", branches[person.branch].name, "eyebrow"), heading);
   if (person.years) profile.append(element("p", person.years, "years"));
   profile.append(element("p", person.note));
+  if (id !== center) {
+    const button = personButton(id, "recenter");
+    button.textContent = "Показать семью на схеме";
+    button.dataset.recenter = "";
+    profile.append(button);
+  }
   addPeople("Родители", unique(parentFamilies.filter(([, , adopted]) => !adopted).flatMap(([ids]) => ids)));
   addPeople("Приёмные родители", unique(parentFamilies.filter(([, , adopted]) => adopted).flatMap(([ids]) => ids)));
   addPeople("Братья и сёстры", siblings);
@@ -177,9 +194,9 @@ function renderDirectory() {
     : "По этому запросу имена не найдены.";
 }
 
-for (const [key, branch] of Object.entries(branches)) {
+for (const branch of Object.values(branches)) {
   const button = personButton(branch.root, "branch");
-  button.dataset.branch = key;
+  button.dataset.recenter = "";
   button.replaceChildren(element("strong", branch.name), element("span", branch.place));
   branchNav.append(button);
 }
@@ -191,9 +208,12 @@ for (const source of sources) {
   sourceList.append(item);
 }
 
-function personFromHash() {
-  const id = location.hash.startsWith("#person=") ? location.hash.slice(8) : "";
-  return people.has(id) ? id : null;
+function readView() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const person = params.get("person");
+  const view = params.get("view");
+  const id = people.has(person) ? person : "svetlana";
+  return {id, center: people.has(view) ? view : id};
 }
 
 document.addEventListener("click", (event) => {
@@ -201,16 +221,32 @@ document.addEventListener("click", (event) => {
   if (!trigger || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   const id = trigger.dataset.focus;
-  const moveFocus = trigger.closest("#directory, #profile, #chart");
-  if (personFromHash() !== id) history.pushState(null, "", "#person=" + id);
-  showPerson(id);
-  if (moveFocus) {
+  const recenter = trigger.hasAttribute("data-recenter");
+  const center = recenter ? id : chartCenter;
+  const previous = readView();
+  if (previous.id !== id || previous.center !== center) {
+    const params = new URLSearchParams({person: id});
+    if (center !== id) params.set("view", center);
+    history.pushState(null, "", "#" + params);
+  }
+  const fromProfile = profile.contains(trigger);
+  const fromDirectory = trigger.closest("#directory");
+  showPerson(id, center);
+  if (recenter && fromProfile) {
     treeSection.scrollIntoView({block: "start"});
     chart.querySelector('[aria-current="true"]').focus({preventScroll: true});
+  } else if (fromProfile || fromDirectory) {
+    profile.querySelector("h3").focus({preventScroll: true});
+    if (fromDirectory) profile.scrollIntoView({block: "nearest"});
   }
 });
 
-window.addEventListener("popstate", () => showPerson(personFromHash() || "svetlana"));
+function restoreView() {
+  const {id, center} = readView();
+  showPerson(id, center);
+}
+
+window.addEventListener("popstate", restoreView);
 document.querySelector("#query").addEventListener("input", renderDirectory);
-showPerson(personFromHash() || "svetlana");
+restoreView();
 renderDirectory();
