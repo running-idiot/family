@@ -1,5 +1,6 @@
 let data, publishedData, model;
 let people = new Map(), sortedPeople = [], branches, families, connections, sources;
+let chartMode, activeLayout, kinEdges;
 const chart = document.querySelector("#chart");
 const profile = document.querySelector("#profile");
 const branchNav = document.querySelector("#branches");
@@ -11,10 +12,12 @@ const familiesWith = (id) => families.filter(([parents]) => parents.includes(id)
 const unique = (ids) => [...new Set(ids)];
 const normalize = (value) => value.toLocaleLowerCase("ru").replaceAll("ё", "е").trim();
 const scaleOutput = document.querySelector("#zoom-level");
+const modeButtons = [...document.querySelectorAll("[data-mode]")];
+const resetLayoutButton = document.querySelector("#reset-layout");
 const navigation = installNavigation(viewport, chart, scale => {
   const label = Math.round(scale * 100) + "%";
   if (scaleOutput.textContent !== label) scaleOutput.textContent = label;
-});
+}, moveKinCard);
 document.querySelector("#zoom-in").addEventListener("click", () => navigation.zoom(1.25));
 document.querySelector("#zoom-out").addEventListener("click", () => navigation.zoom(.8));
 document.querySelector("#zoom-fit").addEventListener("click", navigation.fit);
@@ -59,16 +62,7 @@ function sourceLink(source) {
   return link;
 }
 
-function renderChart() {
-  const {positions, width, height, cardWidth, cardHeight} = model.layout;
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("width", width);
-  svg.setAttribute("height", height);
-  svg.setAttribute("aria-hidden", "true");
-  chart.replaceChildren(svg);
-  chart.style.width = width + "px";
-  chart.style.height = height + "px";
-
+function drawFullLinks(svg, {positions, cardHeight}) {
   function line(points, kind = "") {
     const path = document.createElementNS(svgNS, "path");
     path.setAttribute("d", points.map(([x, y], i) => (i ? "L" : "M") + x + " " + y).join(" "));
@@ -106,17 +100,68 @@ function renderChart() {
     const reach = 39 + Math.abs(a.x - b.x) * .014;
     line([[a.x, a.y], [a.x, a.y - reach], [b.x, b.y - reach], [b.x, b.y]], "related");
   }
+}
+
+function getKinLayout() {
+  const links = model.families.filter(({children}) => children.length);
+  const ids = new Set(links.flatMap(({parents, children}) => [...parents, ...children]));
+  const relatives = new Map([...people].filter(([id]) => ids.has(id)));
+  return layoutFamily(relatives, links, {alignPartners: false});
+}
+
+function placeCard(button, point, cardWidth) {
+  button.style.left = point.x - cardWidth / 2 + "px";
+  button.style.top = point.y + "px";
+}
+
+function moveKinCard(button, dx, dy) {
+  if (chartMode !== "kin") return;
+  const {positions, width, height, cardWidth, cardHeight} = activeLayout;
+  const id = button.dataset.focus;
+  const point = positions.get(id);
+  point.x = Math.min(width - cardWidth / 2, Math.max(cardWidth / 2, point.x + dx));
+  point.y = Math.min(height - cardHeight, Math.max(0, point.y + dy));
+  placeCard(button, point, cardWidth);
+  kinEdges.update(id);
+}
+
+function renderChart(mode) {
+  chartMode = mode;
+  const kinMode = mode === "kin";
+  if (kinMode && !model.kinLayout) model.kinLayout = getKinLayout();
+  activeLayout = kinMode ? model.kinLayout : model.layout;
+  const {positions, width, height, cardWidth} = activeLayout;
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", width);
+  svg.setAttribute("height", height);
+  svg.setAttribute("aria-hidden", "true");
+  chart.replaceChildren(svg);
+  chart.style.width = width + "px";
+  chart.style.height = height + "px";
+  if (kinMode) {
+    svg.classList.add("kin-lines");
+    kinEdges = drawKinship(svg, activeLayout, model.families);
+  } else {
+    kinEdges = null;
+    drawFullLinks(svg, activeLayout);
+  }
+  for (const button of modeButtons) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+  for (const item of document.querySelectorAll("[data-full-legend]")) item.hidden = kinMode;
+  resetLayoutButton.hidden = !kinMode;
+  document.querySelector("#kin-note").hidden = !kinMode;
+  document.querySelector("#kin-empty").hidden = positions.size > 0;
+  viewport.setAttribute("aria-describedby", kinMode ? "chart-note kin-note" : "chart-note");
 
   for (const [id, point] of [...positions].sort((a, b) => a[1].y - b[1].y || a[1].x - b[1].x)) {
     const {name, years} = people.get(id);
     const button = personButton(id, "node");
     button.replaceChildren(element("strong", name));
     if (years) button.append(element("small", years));
-    button.style.left = point.x - cardWidth / 2 + "px";
-    button.style.top = point.y + "px";
+    if (kinMode) button.dataset.movable = "";
+    placeCard(button, point, cardWidth);
     chart.append(button);
   }
-  navigation.use(model.layout);
+  navigation.use(activeLayout);
 }
 
 function addPeople(label, ids) {
@@ -133,6 +178,7 @@ function showPerson(id) {
   for (const node of chart.querySelectorAll(".node")) {
     node.setAttribute("aria-pressed", String(node.dataset.focus === id));
   }
+  kinEdges?.highlight(id);
 
   const parentFamilies = familyOf(id);
   const household = familiesWith(id);
@@ -144,11 +190,13 @@ function showPerson(id) {
   profile.replaceChildren(element("p", branches[person.branch].name, "eyebrow"), heading);
   if (person.years) profile.append(element("p", person.years, "years"));
   if (person.note) profile.append(element("p", person.note));
-  {
+  if (activeLayout.positions.has(id)) {
     const button = personButton(id, "recenter");
     button.textContent = "Найти на схеме";
     button.dataset.recenter = "";
     profile.append(button);
+  } else {
+    profile.append(element("p", "На схеме родства показаны люди, у которых в дереве указаны родители или дети.", "connection-note"));
   }
   addPeople("Родители", unique(parentFamilies.filter(([, , adopted]) => !adopted).flatMap(([ids]) => ids)));
   addPeople("Приёмные родители", unique(parentFamilies.filter(([, , adopted]) => adopted).flatMap(([ids]) => ids)));
@@ -220,7 +268,7 @@ function showTree(next) {
   for (const button of document.querySelectorAll(".focus-actions button")) {
     button.hidden = !people.has(button.dataset.focus);
   }
-  renderChart();
+  chartMode = null;
   renderDirectory();
   restoreView();
   document.querySelector("#export-data").disabled = false;
@@ -231,16 +279,40 @@ function readView() {
   const person = params.get("person");
   const id = people.has(person) ? person : people.has("svetlana") ? "svetlana" : people.keys().next().value;
   const requestedCenter = params.get("view") || id;
-  return {id, center: people.has(requestedCenter) ? requestedCenter : null, initial: !person && !params.has("view")};
+  return {
+    id,
+    center: people.has(requestedCenter) ? requestedCenter : null,
+    initial: !person && !params.has("view"),
+    mode: params.get("mode") === "kin" ? "kin" : "full"
+  };
 }
 
 function restoreView() {
   if (!model) return;
-  const {id, center, initial} = readView();
+  const {id, center, initial, mode} = readView();
+  if (mode !== chartMode) renderChart(mode);
   showPerson(id);
-  if (center) navigation.focus(center, initial ? 1 : undefined);
+  const target = activeLayout.positions.has(center) ? center : null;
+  if (target) navigation.focus(target, initial ? 1 : undefined);
   else navigation.fit();
 }
+
+for (const button of modeButtons) {
+  button.addEventListener("click", () => {
+    if (!model || chartMode === button.dataset.mode) return;
+    const {id} = readView();
+    const params = new URLSearchParams({person: id, view: id, mode: button.dataset.mode});
+    history.pushState(null, "", "#" + params);
+    restoreView();
+  });
+}
+resetLayoutButton.addEventListener("click", () => {
+  const {id} = readView();
+  model.kinLayout = null;
+  renderChart("kin");
+  showPerson(id);
+  navigation.focus(id);
+});
 
 document.addEventListener("click", event => {
   const trigger = event.target.closest("[data-focus]");
@@ -249,9 +321,10 @@ document.addEventListener("click", event => {
   const id = trigger.dataset.focus;
   const fromDirectory = trigger.closest("#directory");
   const fromProfile = profile.contains(trigger);
-  const recenter = trigger.hasAttribute("data-recenter") || fromDirectory;
+  const recenter = activeLayout.positions.has(id) && (trigger.hasAttribute("data-recenter") || fromDirectory);
   const params = new URLSearchParams({person: id});
   params.set("view", recenter ? id : "all");
+  if (chartMode === "kin") params.set("mode", "kin");
   const hash = "#" + params;
   if (location.hash !== hash) history.pushState(null, "", hash);
   showPerson(id);
@@ -261,8 +334,9 @@ document.addEventListener("click", event => {
       viewport.scrollIntoView({block: "nearest"});
       viewport.focus({preventScroll: true});
     }
-  } else if (fromProfile) {
+  } else if (fromProfile || fromDirectory) {
     profile.querySelector("h3").focus({preventScroll: true});
+    if (fromDirectory) profile.scrollIntoView({block: "nearest"});
   }
 });
 

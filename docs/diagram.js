@@ -1,13 +1,15 @@
 // Derive generations from parent-to-child links, then place related people close together.
-function layoutFamily(people, families) {
+function layoutFamily(people, families, {alignPartners = true} = {}) {
   const ids = [...people.keys()];
   const group = new Map(ids.map(id => [id, id]));
   function root(id) {
     while (group.get(id) !== id) id = group.get(id);
     return id;
   }
-  for (const {parents} of families) {
-    if (parents.length > 1) group.set(root(parents[1]), root(parents[0]));
+  if (alignPartners) {
+    for (const {parents} of families) {
+      if (parents.length > 1) group.set(root(parents[1]), root(parents[0]));
+    }
   }
 
   function generations(key) {
@@ -36,12 +38,12 @@ function layoutFamily(people, families) {
     return new Map(ids.map(id => [id, levels.get(key(id))]));
   }
 
-  const ranks = generations(root) || generations(id => id);
+  const ranks = (alignPartners && generations(root)) || generations(id => id);
   if (!ranks) throw new Error("Связи родителей и детей замыкаются в круг.");
-  const rows = Array.from({length: Math.max(...ranks.values()) + 1}, () => []);
+  const rows = Array.from({length: Math.max(0, ...ranks.values()) + 1}, () => []);
   const relatives = new Map(ids.map(id => [id, new Set()]));
   for (const {parents, children} of families) {
-    for (const parent of parents) for (const member of [...parents, ...children]) {
+    for (const parent of parents) for (const member of alignPartners ? [...parents, ...children] : children) {
       if (parent === member) continue;
       relatives.get(parent).add(member);
       relatives.get(member).add(parent);
@@ -50,7 +52,7 @@ function layoutFamily(people, families) {
   for (const id of ids) rows[ranks.get(id)].push(id);
   const positions = new Map();
   const cardWidth = 180, cardHeight = 76, stepX = 204, stepY = 162;
-  const width = Math.max(...rows.map(row => row.length)) * stepX + 68;
+  const width = Math.max(1, ...rows.map(row => row.length)) * stepX + 68;
   const height = rows.length * stepY + 36;
   function place(row, rank) {
     row.forEach((id, i) => positions.set(id, {
@@ -76,10 +78,42 @@ function layoutFamily(people, families) {
   return {positions, width, height, cardWidth, cardHeight};
 }
 
-function installNavigation(viewport, layer, updateScale) {
+function drawKinship(svg, layout, families) {
+  const {positions, cardHeight} = layout;
+  const edges = new Map([...positions.keys()].map(id => [id, []]));
+  const allEdges = [];
+  function draw({parent, child, path}) {
+    const from = positions.get(parent), to = positions.get(child);
+    const direction = to.y >= from.y ? 1 : -1;
+    const fromY = from.y + (direction > 0 ? cardHeight : 0);
+    const toY = to.y + (direction < 0 ? cardHeight : 0);
+    const bend = Math.max(25, Math.abs(toY - fromY) * .55) * direction;
+    path.setAttribute("d", `M ${from.x} ${fromY} C ${from.x} ${fromY + bend} ${to.x} ${toY - bend} ${to.x} ${toY}`);
+  }
+  for (const {parents, children, adopted} of families) {
+    for (const parent of parents) for (const child of children) {
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      if (adopted) path.classList.add("adopted");
+      const edge = {parent, child, path};
+      allEdges.push(edge);
+      edges.get(parent).push(edge);
+      edges.get(child).push(edge);
+      draw(edge);
+      svg.append(path);
+    }
+  }
+  return {
+    update: id => edges.get(id).forEach(draw),
+    highlight: id => {
+      for (const edge of allEdges) edge.path.classList.toggle("incident", edge.parent === id || edge.child === id);
+    }
+  };
+}
+
+function installNavigation(viewport, layer, updateScale, moveCard) {
   const minScale = .025, maxScale = 1.65;
   const pointers = new Map();
-  let x = 0, y = 0, scale = 1, bounds, moved = false;
+  let x = 0, y = 0, scale = 1, bounds, moved = false, pickedCard = null;
   function draw() {
     layer.style.transform = "translate(" + x + "px," + y + "px) scale(" + scale + ")";
     updateScale(scale);
@@ -119,6 +153,8 @@ function installNavigation(viewport, layer, updateScale) {
   viewport.addEventListener("pointerdown", event => {
     if (event.button !== 0 || !bounds || pointers.size >= 2) return;
     if (!pointers.size) moved = false;
+    pickedCard = !pointers.size && event.pointerType === "mouse"
+      ? event.target.closest("[data-movable]") : null;
     pointers.set(event.pointerId, local(event));
   });
   viewport.addEventListener("pointermove", event => {
@@ -137,6 +173,8 @@ function installNavigation(viewport, layer, updateScale) {
       if (before.distance > 0) zoom(after.distance / before.distance, before.x, before.y);
       x += after.x - before.x;
       y += after.y - before.y;
+    } else if (pickedCard) {
+      moveCard(pickedCard, (point.x - previous.x) / scale, (point.y - previous.y) / scale);
     } else {
       x += point.x - previous.x;
       y += point.y - previous.y;
@@ -145,7 +183,10 @@ function installNavigation(viewport, layer, updateScale) {
   });
   function end(event) {
     pointers.delete(event.pointerId);
-    if (!pointers.size) viewport.classList.remove("dragging");
+    if (!pointers.size) {
+      pickedCard = null;
+      viewport.classList.remove("dragging");
+    }
   }
   viewport.addEventListener("pointerup", end);
   viewport.addEventListener("pointercancel", end);
@@ -169,7 +210,13 @@ function installNavigation(viewport, layer, updateScale) {
   viewport.addEventListener("keydown", event => {
     const directions = {ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0]};
     const delta = directions[event.key];
-    if (!delta || event.target !== viewport) return;
+    if (!delta) return;
+    if (event.shiftKey && event.target.matches("[data-movable]")) {
+      event.preventDefault();
+      moveCard(event.target, -delta[0] / 6, -delta[1] / 6);
+      return;
+    }
+    if (event.target !== viewport) return;
     event.preventDefault();
     x += delta[0];
     y += delta[1];

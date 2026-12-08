@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Дерево семьи Новиковых-Покревских по воспоминаниям, записанным в Обнинске в ноябре 2007 года.">
   <title>Родословная Новиковых-Покревских</title>
-  <link rel="stylesheet" href="style.css?v=4">
-  <script defer src="diagram.js?v=4"></script>
+  <link rel="stylesheet" href="style.css?v=5">
+  <script defer src="diagram.js?v=5"></script>
   <script defer src="data.js?v=3"></script>
-  <script defer src="tree.js?v=4"></script>
+  <script defer src="tree.js?v=5"></script>
 </head>
 <body>
   <header class="masthead">
@@ -45,22 +45,29 @@
       <div class="workspace">
         <section class="chart-panel" aria-label="Схема родства">
           <div class="chart-heading">
+            <div class="chart-tools view-modes" role="group" aria-label="Вариант схемы">
+              <button type="button" data-mode="full" aria-pressed="true">Все связи</button>
+              <button type="button" data-mode="kin" aria-pressed="false">Только родство</button>
+            </div>
             <div class="chart-tools" aria-label="Масштаб дерева">
               <button type="button" id="zoom-out" aria-label="Уменьшить масштаб">−</button>
               <output id="zoom-level">100%</output>
               <button type="button" id="zoom-in" aria-label="Увеличить масштаб">+</button>
               <button type="button" id="zoom-fit">Вместить всё</button>
             </div>
+            <button type="button" id="reset-layout" hidden>Сбросить расположение</button>
           </div>
           <div class="chart-scroll" id="chart-scroll" tabindex="0" role="region" aria-label="Интерактивное дерево" aria-describedby="chart-note">
             <div class="chart" id="chart"></div>
+            <p class="chart-empty" id="kin-empty" hidden>В файле дерева пока нет связей родителей и детей.</p>
           </div>
           <p class="chart-note" id="chart-note">Перетаскивайте схему мышью или клавишами со стрелками. Масштаб меняется кнопками, жестом двумя пальцами или колёсиком с Ctrl (⌘ на Mac). Нажмите на имя для просмотра карточки.</p>
+          <p class="chart-note" id="kin-note" hidden>Перетаскивайте карточки мышью или клавишами Shift + стрелки. Чтобы переместить всю схему, тяните за фон. Нажмите на имя, чтобы выделить линии к родителям и детям.</p>
           <ul class="legend" aria-label="Обозначения связей">
             <li><i></i> Родители и дети · сплошная</li>
-            <li><i class="partner"></i> Супруги и вторые родители · длинный штрих</li>
+            <li data-full-legend><i class="partner"></i> Супруги и вторые родители · длинный штрих</li>
             <li><i class="adopted"></i> Усыновление</li>
-            <li><i class="related"></i> Другие связи</li>
+            <li data-full-legend><i class="related"></i> Другие связи</li>
           </ul>
         </section>
         <aside class="profile" id="profile" aria-label="Карточка человека" aria-live="polite"></aside>
